@@ -144,20 +144,38 @@ class LLMRouter:
 
     @classmethod
     def auto_configure(cls) -> "LLMRouter":
-        """Auto-detect available models and build a router."""
+        """Auto-detect available models and build a router.
+        
+        Priority:
+          1. OPENAI_BASE_URL (any OpenAI-compatible endpoint)
+          2. OPENAI_API_KEY (direct OpenAI)
+          3. Ollama (local)
+        """
+        from .openai_compat import OpenAICompatClient
+
         router = cls()
 
-        # Try Ollama (local/free)
-        try:
-            ollama = OllamaLLM()
-            if ollama.is_available():
-                router.register("local", ollama)
-                logger.info("Auto-configured Ollama (local)")
-        except Exception:
-            pass
+        # Try OpenAI-compatible endpoint (self-hosted proxy, etc.)
+        base_url = os.getenv("OPENAI_BASE_URL")
+        if base_url:
+            model = os.getenv("OPENAI_MODEL", "gpt-4o")
+            vision_model = os.getenv("OPENAI_VISION_MODEL", model)
+            try:
+                client = OpenAICompatClient(base_url=base_url, model=model)
+                router.register("cloud", client)
+                logger.info("Auto-configured OpenAI-compatible endpoint: %s model=%s", base_url, model)
 
-        # Try OpenAI
-        if os.getenv("OPENAI_API_KEY"):
+                # Register a cheap tier with a smaller model if available
+                cheap_model = os.getenv("OPENAI_CHEAP_MODEL")
+                if cheap_model:
+                    cheap_client = OpenAICompatClient(base_url=base_url, model=cheap_model)
+                    router.register("cheap_cloud", cheap_client)
+                    logger.info("Auto-configured cheap model: %s", cheap_model)
+            except Exception as e:
+                logger.warning("Failed to configure OpenAI-compatible endpoint: %s", e)
+        
+        # Try direct OpenAI (only if no base_url override)
+        elif os.getenv("OPENAI_API_KEY"):
             try:
                 cheap = OpenAILLM(model="gpt-4o-mini")
                 router.register("cheap_cloud", cheap)
@@ -168,5 +186,14 @@ class LLMRouter:
                 logger.info("Auto-configured OpenAI gpt-4o (cloud)")
             except Exception:
                 pass
+
+        # Try Ollama (local/free)
+        try:
+            ollama = OllamaLLM()
+            if ollama.is_available():
+                router.register("local", ollama)
+                logger.info("Auto-configured Ollama (local)")
+        except Exception:
+            pass
 
         return router

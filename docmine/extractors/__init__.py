@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import io
 import logging
-from typing import Any
+from typing import Any, Optional
 
 from ..core.pipeline import Document
 
 logger = logging.getLogger(__name__)
+
+# Vision extractor (lazy import)
+_vision_extractor: Optional[Any] = None
 
 
 def extract_pdf(doc: Document) -> Document:
