@@ -1,8 +1,152 @@
 # ⛏️ DocMineAI
 
-AI-powered document intelligence framework for extracting structured information from any document type. Powered by **Retrieval-Augmented Generation (RAG)** and Large Language Models, DocMineAI processes PDFs, Word documents, and images to mine specific data categories with intelligent text chunking and configurable extraction schemas.
+Document extraction framework for PDFs, Word documents, and images. The current `docmine` package extracts text and tables deterministically, with optional OCR and LLM analysis. RAG is not currently implemented in this package.
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+## Current `docmine` package
+
+The v2 Python API works without AI credentials:
+
+```python
+from docmine import DocMine
+
+docmine = DocMine()
+document = docmine.process("document.pdf")
+print(document.text)
+print(document.page_extraction)
+```
+
+PDF extraction is page-aware. Pages with fewer than 100 embedded text characters are sent to Tesseract OCR by default; pages with embedded text are left alone. `page_extraction` reports the source, text coverage, OCR confidence when applicable, and whether the page needs review. This is extraction-quality reporting, not a semantic confidence guarantee.
+
+OCR is optional. Install the Python extra and the Tesseract executable, then install the Tesseract language data you need:
+
+```bash
+pip install 'docmine[ocr]'
+```
+
+Configure languages and the escalation threshold per application:
+
+```python
+docmine = DocMine(
+    ocr_languages=["eng", "mar"],
+    ocr_min_text_chars=100,
+    ocr_confidence_threshold=0.6,
+)
+```
+
+Or use the CLI:
+
+```bash
+docmine process document.pdf --ocr-languages eng+mar
+```
+
+If Tesseract or requested language data is missing, the result includes an explicit error and marks affected pages for review; it does not silently treat them as successfully OCRed. LLM analysis is a separate optional feature and is not yet automatically triggered by OCR confidence. RAG and domain-specific parsers are not part of this generic extractor yet.
+
+## What DocMine adds above extraction engines
+
+DocMine is intended to orchestrate backends such as Xberg/Kreuzberg rather than replace their format, OCR, layout, and table engines. Its stable contract records field-level evidence, validation, review state, AI usage, and cost independently of the backend:
+
+```python
+from docmine import (
+    AIUsage,
+    Evidence,
+    ExtractedField,
+    ExtractionResult,
+    ExtractionSource,
+)
+
+result = ExtractionResult(
+    schema_name="catalogue-item",
+    backend="xberg",
+    fields={
+        "sku": ExtractedField(
+            value="TILE-42",
+            confidence=0.94,
+            evidence=[
+                Evidence(
+                    page=2,
+                    text="SKU: TILE-42",
+                    source=ExtractionSource.OCR,
+                )
+            ],
+            validated_by=["catalogue_sku"],
+            ai_usage=None,
+        )
+    },
+)
+```
+
+The escalation policy is deterministic and does not call providers itself:
+
+```python
+from docmine import EscalationPolicy, ExtractionAssessment, PolicyMode
+
+policy = EscalationPolicy(mode=PolicyMode.BALANCED)
+decision = policy.decide(
+    ExtractionAssessment(
+        text_available=True,
+        native_text=False,
+        ocr_attempted=True,
+        ocr_confidence=0.91,
+        semantic_confidence=0.45,
+    )
+)
+
+assert decision.stage.value == "text_llm"
+assert decision.cost_tier == "cheap"
+```
+
+Available modes are:
+
+- `offline`: deterministic extraction and manual review only.
+- `budget`: local OCR and cheap text AI; never vision AI.
+- `balanced`: local OCR, cheap text AI, then vision AI for weak OCR/layout.
+- `maximum_accuracy`: currently uses the balanced routing contract and is reserved for stricter domain policies.
+
+Applications remain responsible for providing credentials and executing the selected AI stage. This keeps credential use explicit and lets each application define its own schemas, budgets, and validators.
+
+### Optional Xberg backend
+
+Install DocMine with the current Xberg Python binding:
+
+```bash
+python -m venv .venv
+.venv/bin/python -m pip install -e '.[xberg]'
+```
+
+Xberg 1.2 uses an async Python API:
+
+```python
+import xberg
+
+result = await xberg.extract(
+    xberg.ExtractInput(uri="document.pdf"),
+    xberg.ExtractionConfig(),
+)
+document = result.results[0]
+print(document.content)
+print(document.tables)
+print(document.extraction_confidence)
+```
+
+To use an OpenAI-compatible gateway for structured extraction, configure the provider explicitly:
+
+```python
+config = xberg.ExtractionConfig(
+    structured_extraction=xberg.StructuredExtractionConfig(
+        schema='{"type":"object","properties":{"title":{"type":"string"}}}',
+        strict=False,
+        llm=xberg.LlmConfig(
+            model="openai/gpt-4o",
+            base_url="http://gateway-host:8080/v1",
+            api_key="none",
+        ),
+    )
+)
+```
+
+Xberg reports provider failures in `document.processing_warnings`; callers must treat a missing `document.structured_output` as failure rather than accepting the deterministic text as a successful schema extraction.
+
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![AI Powered](https://img.shields.io/badge/AI-Powered-brightgreen.svg)](https://github.com/yourusername/docmineai)
 

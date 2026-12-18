@@ -38,6 +38,10 @@ class DocMine:
         llm_router: LLMRouter | None = None,
         auto_llm: bool = False,
         plugins: list[callable] | None = None,
+        ocr_languages: list[str] | None = None,
+        ocr_min_text_chars: int = 100,
+        ocr_confidence_threshold: float = 0.6,
+        ocr_dpi: int = 300,
     ):
         """Initialize DocMine.
         
@@ -48,9 +52,19 @@ class DocMine:
             plugins: List of plugin registration functions to call.
                      Each should accept no args and register detectors/parsers
                      with the global Registry.
+            ocr_languages: Tesseract languages to use for scanned PDF pages.
+            ocr_min_text_chars: OCR pages with fewer embedded text characters.
+            ocr_confidence_threshold: Minimum mean Tesseract word confidence.
+            ocr_dpi: Resolution for rendering pages before OCR.
         """
         self._cache = Cache(Path(cache_dir)) if cache_dir else None
         self._router = llm_router or (LLMRouter.auto_configure() if auto_llm else None)
+        self._ocr_options = {
+            "ocr_languages": ocr_languages,
+            "ocr_min_text_chars": ocr_min_text_chars,
+            "ocr_confidence_threshold": ocr_confidence_threshold,
+            "ocr_dpi": ocr_dpi,
+        }
 
         # Register default (generic) detectors
         register_default_detectors()
@@ -83,7 +97,7 @@ class DocMine:
                 return doc
 
         # Stage 2: Extract (deterministic)
-        doc = extract(doc)
+        doc = extract(doc, **self._ocr_options)
 
         # Stage 3: Detect document type
         doc = detect(doc)
@@ -141,6 +155,7 @@ class DocMine:
             "doc_type": doc.doc_type.value,
             "doc_type_confidence": doc.doc_type_confidence,
             "text_length": len(doc.text),
+            "page_extraction": doc.page_extraction,
             "tables_found": len(doc.tables),
             "pages": len(doc.pages),
             "parsed": doc.parsed,

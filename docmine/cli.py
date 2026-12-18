@@ -30,6 +30,29 @@ def main():
     proc.add_argument("--output", "-o", help="Output JSON file")
     proc.add_argument("--cache-dir", default=".docmine_cache", help="Cache directory")
     proc.add_argument("--no-cache", action="store_true", help="Disable caching")
+    proc.add_argument(
+        "--ocr-languages",
+        default="eng",
+        help="Tesseract language codes joined by '+', for example eng+mar (default: eng)",
+    )
+    proc.add_argument(
+        "--ocr-min-text-chars",
+        type=int,
+        default=100,
+        help="OCR PDF pages with fewer embedded text characters (default: 100)",
+    )
+    proc.add_argument(
+        "--ocr-confidence-threshold",
+        type=float,
+        default=0.6,
+        help="Flag OCR pages for review below this mean confidence (default: 0.6)",
+    )
+    proc.add_argument(
+        "--ocr-dpi",
+        type=int,
+        default=300,
+        help="Resolution used to render PDF pages for OCR (default: 300)",
+    )
     proc.add_argument("--verbose", "-v", action="store_true")
 
     args = parser.parse_args()
@@ -48,6 +71,10 @@ def main():
     dm = DocMine(
         cache_dir=None if args.no_cache else args.cache_dir,
         auto_llm=args.analyze,
+        ocr_languages=args.ocr_languages.split("+"),
+        ocr_min_text_chars=args.ocr_min_text_chars,
+        ocr_confidence_threshold=args.ocr_confidence_threshold,
+        ocr_dpi=args.ocr_dpi,
     )
 
     target = Path(args.path)

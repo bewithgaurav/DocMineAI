@@ -64,6 +64,7 @@ class Document:
     # --- Extract (deterministic) ---
     text: str = ""                # full extracted text
     pages: list[str] = field(default_factory=list)   # per-page text
+    page_extraction: list[dict[str, Any]] = field(default_factory=list)
     tables: list[list[list[str]]] = field(default_factory=list)  # raw tables
     metadata: dict[str, Any] = field(default_factory=dict)
 

@@ -58,6 +58,9 @@ output/
 *.json
 temp*/
 test*/
+!tests/
+tests/fixtures/
+!tests/**/*.py
 
 # Model files (if storing locally)
 models/
